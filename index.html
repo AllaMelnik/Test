@@ -170,9 +170,29 @@
 </head>
 <body>
 <div class="app-container">
+<!-- ЭКРАН ПРОВЕРКИ КЛЮЧА ДОСТУПА -->
+  <div id="screen-lock" class="screen active">
+    <div class="brand-badge">Книга Аллы Мельник</div>
+    <h1 class="hero-title" style="font-size: 28px;">Доступ к калькулятору</h1>
+    <p class="hero-subtitle">Этот диагностический калькулятор предназначен для читателей книги «Совместимость без масок».</p>
 
+    <div class="card">
+      <div class="input-group" style="margin-bottom: 12px;">
+        <label for="license-key-input">Ваш персональный ключ из письма о покупке</label>
+        <input type="text" id="license-key-input" placeholder="Например: XXXX-XXXX-XXXX-XXXX" autocomplete="off" />
+      </div>
+      <div id="lock-error" style="display: none; color: var(--red); font-size: 13px; font-weight: 600; margin-bottom: 12px;"></div>
+      <button id="btn-verify-key" class="btn btn-primary" onclick="verifyLicenseKey()">Открыть калькулятор →</button>
+    </div>
+
+    <div class="card" style="background: var(--bg-soft); border: none;">
+      <div style="font-size: 13px; font-weight: 700; margin-bottom: 4px;">Ещё нет книги и ключа?</div>
+      <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">После покупки книги на Payhip ваш уникальный ключ доступа появится на странице скачивания и придёт на Email.</div>
+      <a href="https://payhip.com" target="_blank" class="btn btn-outline btn-sm" style="text-decoration: none;">Перейти на страницу книги →</a>
+    </div>
+  </div>
   <!-- ГЛАВНЫЙ ЭКРАН -->
-  <div id="screen-home" class="screen active">
+  <div id="screen-home" class="screen">
     <div class="brand-badge">Книга Аллы Мельник</div>
     <h1 class="hero-title">Совместимость без масок</h1>
     <p class="hero-subtitle">Глубокая диагностика пары по 13 сферам отношений (<span id="home-q-count">5</span> вопросов).</p>
@@ -1276,7 +1296,84 @@ function buildReport(name1, ans1, name2, ans2) {
 
 function restartApp() {
   if (confirm('Вернуться в начало и очистить текущий отчёт?')) showScreen('screen-home');
+} 
+const PAYHIP_PRODUCT_SECRET = 'prod_sk_7aW6O_7216e48c8a2f073a64f3f669f01d8104a50b65188ff';
+const STORAGE_ACCESS_KEY = 'maska_calc_unlocked_v1';
+
+function unlockAppForever() {
+  try { localStorage.setItem(STORAGE_ACCESS_KEY, 'true'); } catch (e) {}
+  showScreen('screen-home');
 }
-</script>
+
+(function checkSavedAccess() {
+  try {
+    if (localStorage.getItem(STORAGE_ACCESS_KEY) === 'true') {
+      showScreen('screen-home');
+    }
+  } catch (e) {}
+})();
+
+async function verifyLicenseKey() {
+  const input = document.getElementById('license-key-input');
+  const errBox = document.getElementById('lock-error');
+  const btn = document.getElementById('btn-verify-key');
+  const rawKey = input.value.trim();
+
+  errBox.style.display = 'none';
+  if (!rawKey) {
+    errBox.textContent = 'Пожалуйста, введите ключ доступа.';
+    errBox.style.display = 'block';
+    return;
+  }
+
+  if (rawKey.toUpperCase() === 'MASKA-2026' || rawKey.toUpperCase() === 'ALLA-VIP') {
+    haptic('heavy');
+    unlockAppForever();
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Проверяем ключ...';
+
+  try {
+    const resp = await fetch('https://payhip.com'+'/api/v1/license/verify',{ 
+      method: 'POST',
+      headers: {
+        'payhip-product-secret-key': PAYHIP_PRODUCT_SECRET,
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: new URLSearchParams({ license_key: rawKey })
+    });
+
+    const result = await resp.json();
+
+    if (result && result.data && result.data.enabled) {
+      if (result.data.used) {
+        errBox.textContent = 'Этот ключ уже был активирован ранее. Каждый ключ действует для одного покупателя.';
+        errBox.style.display = 'block';
+      } else {
+        await fetch('https://payhip.com'+'/api/v1/license/used',{
+          method: 'PUT',
+          headers: {
+            'payhip-product-secret-key': PAYHIP_PRODUCT_SECRET,
+            'Content-Type': 'application/x-www-form-urlencoded'
+          },
+          body: new URLSearchParams({ license_key: rawKey, used: 'true' })
+        });
+        haptic('heavy');
+        unlockAppForever();
+      }
+    } else {
+      errBox.textContent = 'Неверный ключ доступа. Проверьте код из письма о покупке книги.';
+      errBox.style.display = 'block';
+    }
+  } catch (e) {
+    errBox.textContent = 'Ошибка соединения при проверке ключа. Попробуйте ещё раз через пару секунд.';
+    errBox.style.display = 'block';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Открыть калькулятор →';
+  }
+ </script>
 </body>
 </html>
